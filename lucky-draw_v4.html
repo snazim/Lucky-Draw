@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lucky Draw | السحب المحظوظ</title>
+<style>
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Tahoma, sans-serif;
+    background: #1c0d22;
+    color: #fff;
+    text-align: center;
+  }
+  header { margin: 20px 0; }
+  header img { width: 200px; display: block; margin: auto; }
+  h1 {
+    font-size: 2em;
+    color: #ffcc00;
+    text-shadow: 0 0 10px red, 0 0 20px #ff6600;
+  }
+  .upload-section {
+    border: 2px dashed gold;
+    background: rgba(255,255,255,0.05);
+    margin: 0 auto 20px;
+    width: 80%;
+    padding: 15px;
+    border-radius: 10px;
+  }
+  .draw-display {
+    margin: 20px auto;
+    width: 70%;
+    padding: 40px;
+    background: linear-gradient(145deg, #660000, #330000);
+    border: 3px solid gold;
+    border-radius: 12px;
+    font-size: 3em;
+    font-weight: bold;
+    color: #fff;
+    text-shadow: 0 0 20px gold, 0 0 40px red;
+  }
+  .controls { margin: 20px; }
+  .btn {
+    padding: 12px 28px;
+    font-size: 1.2em;
+    border: none;
+    border-radius: 8px;
+    margin: 0 10px;
+    cursor: pointer;
+    font-weight: bold;
+  }
+  .btn-start { background: #d41b26; color: #fff; }
+  .btn-reset { background: #007bff; color: #fff; }
+
+  .winners {
+    margin-top: 30px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 15px;
+  }
+  .prize-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 15px;
+    width: 100%;
+  }
+  .prize-box {
+    flex: 0 0 45%;
+    background: rgba(255,255,255,0.08);
+    border: 2px solid gold;
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 1.1em;
+    text-align: center;
+  }
+  .prize-box.first {
+    flex: 0 0 100%;
+    font-size: 1.3em;
+    border: 3px solid gold;
+    background: rgba(255,215,0,0.15);
+    color: gold;
+    animation: glow 1.5s infinite alternate;
+  }
+  @keyframes glow {
+    from { box-shadow: 0 0 10px gold; }
+    to { box-shadow: 0 0 30px gold; }
+  }
+  .prize-winner {
+    margin-top: 8px;
+    font-size: 1.4em;
+    color: #ffd700;
+    min-height: 25px;
+  }
+  /* Confetti canvas */
+  canvas#blast {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body>
+  <header>
+    <img src="K Dragonmart logo-PNG.png" alt="Logo">
+    <h1>🔥 Lucky Draw | السحب المحظوظ 🔥</h1>
+  </header>
+
+  <div class="upload-section">
+    <input type="file" id="fileInput" accept=".csv,.txt">
+    <p>Upload CSV/TXT with invoice numbers | قم بتحميل ملف CSV أو TXT يحتوي على أرقام الفواتير</p>
+  </div>
+
+  <div class="draw-display" id="invoiceDisplay">?????</div>
+
+  <div class="controls">
+    <button class="btn btn-start" id="drawBtn" disabled>🎲 Start Draw | ابدأ السحب</button>
+    <button class="btn btn-reset" id="resetBtn">🔄 Reset | إعادة</button>
+  </div>
+
+  <div class="winners">
+    <!-- 1st Prize on Top -->
+    <div class="prize-box first">🥇 1st Prize | الجائزة الأولى
+      <div class="prize-winner" id="prize1">---</div>
+    </div>
+    <!-- Remaining 4 prizes -->
+    <div class="prize-row">
+      <div class="prize-box">🥈 2nd Prize | الجائزة الثانية
+        <div class="prize-winner" id="prize2">---</div>
+      </div>
+      <div class="prize-box">🥉 3rd Prize | الجائزة الثالثة
+        <div class="prize-winner" id="prize3">---</div>
+      </div>
+    </div>
+    <div class="prize-row">
+      <div class="prize-box">⭐ 4th Prize | الجائزة الرابعة
+        <div class="prize-winner" id="prize4">---</div>
+      </div>
+      <div class="prize-box">🌟 5th Prize | الجائزة الخامسة
+        <div class="prize-winner" id="prize5">---</div>
+      </div>
+    </div>
+  </div>
+
+  <canvas id="blast"></canvas>
+
+<script>
+let participants = [];
+let winners = [];
+let isDrawing = false, drawInterval;
+let prizeOrder = [5,4,3,2,1]; // start from 5th → 1st
+let currentPrizeIndex = 0;
+
+const fileInput = document.getElementById("fileInput");
+const invoiceDisplay = document.getElementById("invoiceDisplay");
+const drawBtn = document.getElementById("drawBtn");
+const resetBtn = document.getElementById("resetBtn");
+const blastCanvas = document.getElementById("blast");
+const ctx = blastCanvas.getContext("2d");
+blastCanvas.width = window.innerWidth;
+blastCanvas.height = window.innerHeight;
+
+fileInput.addEventListener("change", e=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev=>{
+    participants = ev.target.result.split(/[\n,]/).map(i=>i.trim()).filter(i=>i.length>0);
+    drawBtn.disabled = participants.length===0;
+  };
+  reader.readAsText(file);
+});
+
+drawBtn.addEventListener("click", ()=>{
+  if(isDrawing) stopDraw(); else startDraw();
+});
+resetBtn.addEventListener("click", ()=>location.reload());
+
+function startDraw(){
+  if(currentPrizeIndex>=prizeOrder.length){ alert("All winners selected | تم اختيار جميع الفائزين"); return; }
+  isDrawing = true;
+  drawBtn.textContent = "🛑 Stop & Pick Winner | أوقف واختر الفائز";
+  drawInterval = setInterval(()=>{
+    const random = participants[Math.floor(Math.random()*participants.length)];
+    invoiceDisplay.textContent = random;
+  },20); // Fast rolling numbers
+}
+
+function stopDraw(){
+  clearInterval(drawInterval);
+  isDrawing = false;
+
+  const idx = Math.floor(Math.random()*participants.length);
+  const winner = participants.splice(idx,1)[0];
+  winners.push(winner);
+  invoiceDisplay.textContent = winner;
+
+  const prizeId = "prize"+prizeOrder[currentPrizeIndex];
+  document.getElementById(prizeId).textContent = winner;
+
+  // Celebration blast 🎉 style depends on prize
+  triggerBlast(prizeOrder[currentPrizeIndex]);
+
+  currentPrizeIndex++;
+  drawBtn.textContent = currentPrizeIndex<prizeOrder.length ? "🎲 Next Draw | السحب التالي" : "✅ Done | انتهى";
+  drawBtn.disabled = currentPrizeIndex>=prizeOrder.length;
+}
+
+/* Different blast styles */
+function triggerBlast(prize){
+  switch(prize){
+    case 5: floatingBlast(); break;
+    case 4: sideBlast(); break;
+    case 3: rainbowBlast(); break;
+    case 2: starBlast(); break;
+    case 1: grandBlast(); break;
+  }
+}
+
+/* 5th Prize - Floating celebration */
+function floatingBlast(){
+  let particles=[]; for(let i=0;i<150;i++){
+    particles.push({x:Math.random()*blastCanvas.width,y:blastCanvas.height,dx:(Math.random()-0.5)*2,dy:-Math.random()*5,color:"hsl("+(Math.random()*360)+",100%,50%)",life:100});
+  }
+  animateParticles(particles,0.05);
+}
+
+/* 4th Prize - Side streamers */
+function sideBlast(){
+  let particles=[]; for(let i=0;i<200;i++){
+    let fromLeft=i%2===0;
+    particles.push({x:fromLeft?0:blastCanvas.width,y:Math.random()*blastCanvas.height,dx:fromLeft?Math.random()*8:-Math.random()*8,dy:(Math.random()-0.5)*6,color:"hsl("+(Math.random()*360)+",100%,50%)",life:80});
+  }
+  animateParticles(particles,0.3);
+}
+
+/* 3rd Prize - Rainbow confetti pop */
+function rainbowBlast(){
+  let particles=[]; for(let i=0;i<250;i++){
+    particles.push({x:blastCanvas.width/2,y:blastCanvas.height/2,dx:(Math.random()-0.5)*12,dy:(Math.random()-0.5)*12,color:"hsl("+(Math.random()*360)+",100%,50%)",life:60});
+  }
+  animateParticles(particles,0.25);
+}
+
+/* 2nd Prize - Star glitter */
+function starBlast(){
+  let particles=[]; for(let i=0;i<180;i++){
+    particles.push({x:blastCanvas.width/2,y:blastCanvas.height/2,dx:(Math.random()-0.5)*10,dy:(Math.random()-0.5)*10,color:(i%2===0?"#00ccff":"#ffffff"),life:80});
+  }
+  animateParticles(particles,0.2);
+}
+
+/* 1st Prize - Grand fireworks */
+function grandBlast(){
+  let particles=[]; for(let i=0;i<400;i++){
+    let angle=Math.random()*2*Math.PI;
+    let speed=Math.random()*12;
+    particles.push({x:blastCanvas.width/2,y:blastCanvas.height/2,dx:Math.cos(angle)*speed,dy:Math.sin(angle)*speed,color:"gold",life:120});
+  }
+  // plus raining effect
+  for(let i=0;i<150;i++){
+    particles.push({x:Math.random()*blastCanvas.width,y:0,dx:(Math.random()-0.5)*2,dy:Math.random()*5,color:"gold",life:150});
+  }
+  animateParticles(particles,0.3);
+}
+
+/* Generic animation */
+function animateParticles(particles,gravity){
+  function animate(){
+    ctx.clearRect(0,0,blastCanvas.width,blastCanvas.height);
+    particles.forEach(p=>{
+      ctx.fillStyle=p.color;
+      ctx.beginPath();
+      ctx.arc(p.x,p.y,4,0,Math.PI*2);
+      ctx.fill();
+      p.x+=p.dx; p.y+=p.dy; p.dy+=gravity; p.life--;
+    });
+    particles=particles.filter(p=>p.life>0);
+    if(particles.length>0){ requestAnimationFrame(animate);}
+    else ctx.clearRect(0,0,blastCanvas.width,blastCanvas.height);
+  }
+  animate();
+}
+</script>
+</body>
+</html>
